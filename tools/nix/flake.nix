@@ -27,8 +27,10 @@
       devShells."${system}" = {
         default = (pkgs.mkShell.override { inherit stdenv; }) {
           packages = with pkgs; [
-            # ./setup.sh: makes .venv and runs setup.py
-            python3
+            # ./setup.sh: makes .venv and runs setup.py (pinned 3.12, not floating python3).
+            python312
+            # setup.py --update shells out to git.
+            git
 
             # setup.py's engine build. cmake/ninja from PATH: the pip wheels' binaries do not run on NixOS.
             cuda

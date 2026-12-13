@@ -2,7 +2,7 @@
 # Strata for Linux: the first run installs everything and starts the model; later runs just start it.
 # Needs only an NVIDIA driver (or, for an AMD Radeon card, the kernel's amdgpu driver: see docs/AMD_HIP.md).
 # Python (with venv) is installed through apt/dnf if it is missing (asks for sudo).
-# NixOS (or STRATA_UV=1) with uv installed: uv makes the project venv; every other Linux uses the standard venv.
+# NixOS (or STRATA_UV=1) with uv installed: uv makes the project venv (STRATA_UV=0 opts out); every other Linux uses the standard venv.
 cd "$(dirname "$0")" || exit 1
 # the Terminal's sources and everything setup writes live in terminal/ (0.2.16 layout); an older clone's .venv moves there once
 if [ -f terminal/setup.py ]; then
@@ -24,22 +24,26 @@ if [ -x .venv/bin/python ] && ! .venv/bin/python -m pip --version >/dev/null 2>&
   rm -rf .venv
 fi
 if [ ! -x .venv/bin/python ]; then
-  # uv's own Python only on NixOS (its Python cannot load pip wheels' libraries), or when asked: STRATA_UV=1.
+  # uv only on NixOS (or when asked: STRATA_UV=1); STRATA_UV=0 opts out even there.
   # Everywhere else the standard venv stays the default (#662: a silent toolchain change was not wanted).
+  PY=""
+  for c in python3 python; do
+    if command -v $c >/dev/null 2>&1 && ok_py $c; then
+      PY=$c; break
+    fi
+  done
   UV=""
-  if [ "${STRATA_UV:-}" = "1" ] || grep -qi '^ID=nixos' /etc/os-release 2>/dev/null; then
+  if [ "${STRATA_UV:-}" != "0" ] && { [ "${STRATA_UV:-}" = "1" ] || grep -qi '^ID=nixos' /etc/os-release 2>/dev/null; }; then
     UV="$(command -v uv 2>/dev/null || true)"
   fi
-  PY=""
-  if [ -n "$UV" ]; then
-    # Prefer uv's own interpreter: unlike Nix's Python, it works naturally with pip wheels using dlopen.
+  # A uv-managed interpreter is a generic glibc binary: on NixOS without nix-ld the
+  # stub loader refuses to start it (exit 127). Prefer a Python already on PATH
+  # (inside the Nix shell: its patched 3.12, whose venv the shell's LD_LIBRARY_PATH
+  # covers); download a managed one only when no suitable Python is on PATH.
+  MANAGED=""
+  if [ -n "$UV" ] && [ -z "$PY" ]; then
     PY=3.12
-  else
-    for c in python3 python; do
-      if command -v $c >/dev/null 2>&1 && ok_py $c; then
-        PY=$c; break
-      fi
-    done
+    MANAGED="--managed-python"
   fi
   # macOS: the system Python is 3.9; a standalone Python 3.12 goes into .python (no sudo, no Homebrew; pinned)
   if [ -z "$PY" ] && [ "$(uname -s)" = Darwin ]; then
@@ -66,13 +70,13 @@ if [ ! -x .venv/bin/python ]; then
     PY=python3
     if ! ok_py $PY; then
       echo "Please install Python 3.10 or newer with venv (Ubuntu/Debian: sudo apt install python3-venv), then run"
-      echo "./setup.sh again. On NixOS, add uv to environment.systemPackages."
+      echo "./setup.sh again. On NixOS, run it inside the Nix shell (nix develop ./tools/nix), which provides Python 3.12."
       exit 1
     fi
   fi
   if [ -n "$UV" ]; then
-    # Force an uv-managed interpreter: pip wheels may dlopen libraries outside the Nix store.
-    "$UV" venv --managed-python --seed --python "$PY" .venv || { echo "Could not create the uv environment in .venv."; exit 1; }
+    # $MANAGED is set only when no suitable Python was on PATH (see above).
+    "$UV" venv $MANAGED --seed --python "$PY" .venv || { echo "Could not create the uv environment in .venv."; exit 1; }
   else
     # a private environment inside this folder (system Python stays untouched; newer distros refuse global pip)
     $PY -m venv .venv || { rm -rf .venv; echo "could not create .venv: sudo apt install python3-venv"; exit 1; }
