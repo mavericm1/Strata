@@ -169,9 +169,10 @@ You can also install or run packages directly without the module:
 - `strata.packages.<system>.strata-cli`: Terminal CLI with no bundled engine
 - `strata.packages.<system>.strata-desktop` (plus `strata-desktop-hip`, `strata-desktop-sycl`, `strata-desktop-no-engine`)
 
-When an engine is built by Nix, the first run seeds a writable components folder (hardlinks to the store copy) under
-`$XDG_DATA_HOME/strata/components`, because Strata keeps its install folder, settings, runtime and update state beside
-its components. Update the engine by updating the flake input (`nix flake update strata`) and rebuilding your system.
+When an engine is built by Nix, the first run seeds a writable copy (using copy-on-write reflinks when the filesystem
+supports them) under `$XDG_DATA_HOME/strata/components`, because Strata keeps its install folder, settings, runtime and
+update state beside its components. Update the engine by updating the flake input (`nix flake update strata`) and
+rebuilding your system; older Nix-seeded engine copies are pruned automatically on the next start.
 
 ## Updating
 
