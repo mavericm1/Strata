@@ -10,8 +10,9 @@ install does not need a source checkout or a startup `.bat` file.
 | --- | --- |
 | A window with chat | Download the installer from the [latest release](https://github.com/Niko1221/Strata/releases/latest) ([steps](#the-app)) |
 | The terminal, or my coding tool | Run the one-line install, then `strata launch` ([steps](#the-terminal)) |
+| A declarative NixOS install | Add Strata to your system flake inputs ([steps](#nixos)) |
 
-[Requirements](#what-you-need) · [Desktop app](#the-app) · [Terminal](#the-terminal) ·
+[Requirements](#what-you-need) · [Desktop app](#the-app) · [Terminal](#the-terminal) · [NixOS](#nixos) ·
 [Update](#updating) · [Files and folders](#where-things-are-stored) · [Build from source](SOURCE_INSTALL.md)
 
 ## What you need
@@ -102,6 +103,74 @@ strata launch --stop
 If a model is already running with different settings, add `--restart` to replace that run; `--yes` alone does not
 restart it. A restart interrupts current answers. See [all launch options](TERMINAL_LAUNCH.md),
 [advanced Terminal commands](TERMINAL.md), and [agent setup](AI_SETUP.md).
+
+## NixOS
+
+Strata provides a root `flake.nix` with packages for the Terminal, the desktop app, the GPU engines, and a NixOS
+module (`nixosModules.default`).
+
+Add Strata to your NixOS flake inputs and import the module:
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+    strata.url = "github:Niko1221/Strata";
+  };
+
+  outputs = { nixpkgs, strata, ... }: {
+    nixosConfigurations.my-host = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        strata.nixosModules.default
+        {
+          nixpkgs.config.allowUnfree = true; # needed for CUDA and Intel oneAPI (SYCL)
+
+          programs.strata = {
+            enable = true;
+            backend = "cuda";          # "cuda" | "hip" | "sycl" | "none"
+            cudaArchitectures = "86";  # optional: single arch for faster builds (default: "75;86;89;120")
+            desktop.enable = true;     # also install strata-desktop
+          };
+        }
+      ];
+    };
+  };
+}
+```
+
+Choose `backend` per host:
+
+| Backend | Hardware | Extra option |
+| --- | --- | --- |
+| `"cuda"` | NVIDIA RTX GPUs (CUDA 13) | `cudaArchitectures` (for example `"86"` for RTX 30, `"89"` for RTX 40, `"120"` for RTX 50) |
+| `"hip"` | AMD Radeon GPUs (ROCm) | `hipArchitectures` (for example `"gfx1100"` for RX 7900, `"gfx1103"` for Radeon 780M, `"gfx1150"` for Strix Point, `"gfx1201"` for RX 9070) |
+| `"sycl"` | Intel Arc GPUs (oneAPI DPC++, `x86_64-linux`) | `syclAot` (empty for SPIR-V JIT on Alchemist and Battlemage, or e.g. `"bmg-g21,bmg-g31"` for Battlemage AOT) |
+| `"none"` | Any Linux host without a Nix-built engine | Lets `strata launch` or `strata update` manage engines in `~/.local/share/strata/components` |
+
+To run the API server as a background systemd unit, enable `services.strata`:
+
+```nix
+services.strata = {
+  enable = true;
+  backend = "cuda";
+  cudaArchitectures = "86";
+  profile = "default"; # or configFile = "/var/lib/strata/strata-qwen.json";
+  host = "127.0.0.1";
+  port = 8080;
+};
+```
+
+You can also install or run packages directly without the module:
+
+- `strata.packages.<system>.default` (or `strata-cuda`): Terminal CLI + CUDA 13 engine
+- `strata.packages.<system>.strata-hip`: Terminal CLI + AMD HIP engine
+- `strata.packages.<system>.strata-sycl`: Terminal CLI + Intel SYCL engine (`x86_64-linux`)
+- `strata.packages.<system>.strata-cli`: Terminal CLI with no bundled engine
+- `strata.packages.<system>.strata-desktop` (plus `strata-desktop-hip`, `strata-desktop-sycl`, `strata-desktop-no-engine`)
+
+When an engine is built by Nix, `STRATA_COMPONENTS_DIR` points to the read-only Nix store copy; update it by updating
+the flake input (`nix flake update strata`) and rebuilding your system.
 
 ## Updating
 

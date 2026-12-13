@@ -56,7 +56,8 @@ On Debian and Ubuntu, the wrapper can offer to install missing system packages t
 Other distributions need the equivalent dependencies installed first. Python dependencies use the checkout's
 `.venv`. NVIDIA source builds need the CUDA toolkit; AMD builds need HIP/ROCm. See [Linux details](DETAILS.md#linux).
 
-Nix/NixOS users can enter the supplied development environment:
+Nix/NixOS users can install Strata declaratively with the [NixOS flake](INSTALL.md#nixos), or enter a development
+environment (`default` for CUDA, `.#hip` for AMD ROCm, `.#sycl` for Intel oneAPI):
 
 ```bash
 nix develop -c ./setup.sh
