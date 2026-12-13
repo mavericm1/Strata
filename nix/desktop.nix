@@ -9,6 +9,7 @@
 
 let
   componentsDir = strata-cli.componentsDir;
+  seedComponents = strata-cli.seedComponents;
 in
 pkgs.rustPlatform.buildRustPackage {
   pname = "strata-desktop";
@@ -86,7 +87,7 @@ pkgs.rustPlatform.buildRustPackage {
     gappsWrapperArgs+=(
       --prefix LD_LIBRARY_PATH : "/run/opengl-driver/lib"
       ${lib.optionalString (componentsDir != null) ''
-        --set-default STRATA_COMPONENTS_DIR "${componentsDir}"
+        --run 'if [ -z "''${STRATA_COMPONENTS_DIR:-}" ]; then export STRATA_COMPONENTS_DIR="''${XDG_DATA_HOME:-$HOME/.local/share}/strata/components"; ${seedComponents}/bin/strata-seed-components "${componentsDir}" "$STRATA_COMPONENTS_DIR"; fi'
       ''}
     )
   '';

@@ -29,6 +29,52 @@ let
     ]
   );
 
+  # The bundled engine component lives in the read-only Nix store, but Strata
+  # treats <components>/.. as its writable per-user data folder (install/,
+  # app-settings.json, runtime/, .updates/, ...). Pointing
+  # STRATA_COMPONENTS_DIR at the store therefore breaks the first mkdir.
+  # Instead the wrappers seed a writable components folder with hardlinks
+  # (falling back to copies across filesystems) to the store components and
+  # point Strata there; verify() accepts hardlinks as regular files.
+  seedComponents = pkgs.writeShellApplication {
+    name = "strata-seed-components";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.diffutils
+      pkgs.findutils
+      pkgs.util-linux
+    ];
+    text = ''
+      src=$1
+      dst=$2
+      mkdir -p "$dst/engine"
+      exec 9>"$dst/.seed.lock"
+      flock 9
+      for comp in "$src"/engine/*/; do
+        [ -d "$comp" ] || continue
+        name=$(basename "$comp")
+        target="$dst/engine/$name"
+        if [ -f "$target/engine-component.json" ] \
+          && cmp -s "$comp/engine-component.json" "$target/engine-component.json" \
+          && [ -f "$target/strata" ]; then
+          continue
+        fi
+        tmp="$dst/engine/.seed-$name.tmp.$$"
+        rm -rf "$tmp"
+        mkdir -p "$tmp"
+        if ! cp -al "$comp"/. "$tmp"/ 2>/dev/null; then
+          find "$tmp" -type d -exec chmod u+w {} +
+          rm -rf "$tmp"
+          mkdir -p "$tmp"
+          cp -a "$comp"/. "$tmp"/
+        fi
+        find "$tmp" -type d -exec chmod u+w {} +
+        rm -rf "$target"
+        mv "$tmp" "$target"
+      done
+    '';
+  };
+
   componentsDir =
     if engines == [ ] then
       null
@@ -77,14 +123,19 @@ pkgs.stdenvNoCC.mkDerivation {
       --set STRATA_PYTHON "${pythonEnv}/bin/python3" \
       --prefix LD_LIBRARY_PATH : "/run/opengl-driver/lib" \
       ${lib.optionalString (componentsDir != null) ''
-        --set-default STRATA_COMPONENTS_DIR "${componentsDir}"
+        --run 'if [ -z "''${STRATA_COMPONENTS_DIR:-}" ]; then export STRATA_COMPONENTS_DIR="''${XDG_DATA_HOME:-$HOME/.local/share}/strata/components"; ${seedComponents}/bin/strata-seed-components "${componentsDir}" "$STRATA_COMPONENTS_DIR"; fi'
       ''}
 
     runHook postInstall
   '';
 
   passthru = {
-    inherit pythonEnv engines componentsDir;
+    inherit
+      pythonEnv
+      engines
+      componentsDir
+      seedComponents
+      ;
   };
 
   meta = {
